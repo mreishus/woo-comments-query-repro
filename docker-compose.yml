@@ -1,0 +1,34 @@
+version: "3.9"
+
+services:
+  mysql80:
+    image: mysql:8.0.36
+    container_name: mysql80
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: repro
+      MYSQL_USER: repro
+      MYSQL_PASSWORD: repro
+    ports:
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-proot"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  mariadb114:
+    image: mariadb:11.4
+    container_name: mariadb114
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: repro
+      MARIADB_USER: repro
+      MARIADB_PASSWORD: repro
+    ports:
+      - "3308:3306"
+    healthcheck:
+      test: ["CMD", "mariadb", "-uroot", "-proot", "-e", "SELECT 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
