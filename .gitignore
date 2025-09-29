@@ -3,3 +3,4 @@ devbox.json
 devbox.lock
 outputs/*.out
 outputs/*.txt
+_generated/bench.sql
