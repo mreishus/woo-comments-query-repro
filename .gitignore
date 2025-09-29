@@ -1,0 +1,5 @@
+devbox.d
+devbox.json
+devbox.lock
+outputs/*.out
+outputs/*.txt
