@@ -44,6 +44,57 @@ wait_for mariadb114 mariadb
 
 mkdir -p outputs
 
+QUERIES_DIR="queries"
+GENERATED_DIR="_generated"
+
+mkdir -p "$QUERIES_DIR" "$GENERATED_DIR"
+
+# build a single bench file that:
+#  - prints a section header with @DATASET and query name
+#  - runs EXPLAIN <query>
+#  - times <query> and records into query_times
+generate_bench_file() {
+  local out="$GENERATED_DIR/bench.sql"
+  : > "$out"
+  {
+    echo "-- Auto-generated. Do not edit. Built by run.sh"
+    echo "USE repro;"
+  } >> "$out"
+
+  # iterate deterministically
+  for f in $(ls -1 "$QUERIES_DIR"/*.sql 2>/dev/null || true); do
+    [ -e "$f" ] || continue
+    # extract pretty name from leading comment or fall back to filename
+    name=$(grep -m1 -E '^--\s*name:' "$f" | sed -E 's/^--\s*name:\s*//')
+    [ -n "$name" ] || name=$(basename "$f" .sql)
+
+    # ensure the file ends with ';' (so we can safely paste twice)
+    if ! tail -n 1 "$f" | grep -qE ';\s*$'; then
+      echo "WARNING: $f has no trailing ';' — adding one for you."
+      printf '%s\n' "$(cat "$f")" > "$f.tmp"
+      echo ';' >> "$f.tmp"
+      mv "$f.tmp" "$f"
+    fi
+
+    {
+      echo
+      echo "SELECT CONCAT('--- ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': $name EXPLAIN ---') AS _;"
+
+      echo "EXPLAIN"
+      cat "$f"
+      echo
+      echo "SET @start = NOW(6);"
+      cat "$f"
+      echo "SET @end = NOW(6);"
+      echo "INSERT INTO query_times (query_name, start_time, end_time, duration_ms)"
+      echo "VALUES (CONCAT(version(), ' ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': $name'), @start, @end,"
+      echo "        TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);"
+    } >> "$out"
+  done
+}
+
+generate_bench_file
+
 # Function to run SQL and format output
 run_sql() {
   local container=$1

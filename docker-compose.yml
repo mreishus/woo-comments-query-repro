@@ -17,6 +17,7 @@ services:
     volumes:
       - ./index_creation.sql:/index_creation.sql:ro
       - ./index_drop.sql:/index_drop.sql:ro
+      - ./_generated/bench.sql:/_generated/bench.sql:ro
 
   mariadb114:
     image: mariadb:11.4
@@ -36,3 +37,4 @@ services:
     volumes:
       - ./index_creation.sql:/index_creation.sql:ro
       - ./index_drop.sql:/index_drop.sql:ro
+      - ./_generated/bench.sql:/_generated/bench.sql:ro
