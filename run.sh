@@ -50,7 +50,7 @@ GENERATED_DIR="_generated"
 mkdir -p "$QUERIES_DIR" "$GENERATED_DIR"
 
 REPEATS="${REPEATS:-3}"   # set via env: REPEATS=3 ./run.sh
-WARMUPS="${WARMUPS:-0}"   # set via env: WARMUPS=0 ./run.sh
+WARMUPS="${WARMUPS:-1}"   # set via env: WARMUPS=0 ./run.sh
 RUN_NAME="${RUN_NAME:-}"  # set via env: RUN_NAME="idx_user_date" ./run.sh
 if ! [[ "$REPEATS" =~ ^[0-9]+$ ]] || [ "$REPEATS" -lt 1 ]; then REPEATS=3; fi
 if ! [[ "$WARMUPS" =~ ^[0-9]+$ ]]; then WARMUPS=0; fi
