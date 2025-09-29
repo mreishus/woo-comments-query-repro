@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Check dataset1
+if [ -f datasets/dataset1.sql ]; then
+    echo "Using existing datasets/dataset1.sql"
+elif [ -f datasets/dataset1.sql.gz ]; then
+    echo "Unzipping datasets/dataset1.sql.gz..."
+    gunzip -k datasets/dataset1.sql.gz
+else
+    echo "Error: datasets/dataset1.sql not found (neither .sql nor .sql.gz exists)"
+    exit 1
+fi
+
+# Check dataset2
+if [ -f datasets/dataset2.sql ]; then
+    echo "Using existing datasets/dataset2.sql"
+elif [ -f datasets/dataset2.sql.gz ]; then
+    echo "Unzipping datasets/dataset2.sql.gz..."
+    gunzip -k datasets/dataset2.sql.gz
+else
+    echo "Error: datasets/dataset2.sql not found (neither .sql nor .sql.gz exists)"
+    exit 1
+fi
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
