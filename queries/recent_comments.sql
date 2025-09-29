@@ -1,4 +1,5 @@
 -- name: Recent Comments
+-- WP_Comment_Query->get_comment_ids() from wp_dashboard_recent_comments(), seen on /wp-admin/
 SELECT wp_comments.comment_ID
 FROM wp_comments
 LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews

@@ -1,4 +1,5 @@
--- name: Count Comments
+-- name: Count Comments (Comments Page)
+-- WP_Comment_Query->get_comment_ids() seen on http://localhost:8081/wp-admin/edit-comments.php
 SELECT COUNT(*)
 FROM wp_comments JOIN wp_posts
 ON wp_posts.ID = wp_comments.comment_post_ID
