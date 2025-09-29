@@ -49,6 +49,16 @@ GENERATED_DIR="_generated"
 
 mkdir -p "$QUERIES_DIR" "$GENERATED_DIR"
 
+REPEATS="${REPEATS:-3}"   # set via env: REPEATS=3 ./run.sh
+WARMUPS="${WARMUPS:-0}"   # set via env: WARMUPS=0 ./run.sh
+RUN_NAME="${RUN_NAME:-}"  # set via env: RUN_NAME="idx_user_date" ./run.sh
+if ! [[ "$REPEATS" =~ ^[0-9]+$ ]] || [ "$REPEATS" -lt 1 ]; then REPEATS=3; fi
+if ! [[ "$WARMUPS" =~ ^[0-9]+$ ]]; then WARMUPS=0; fi
+echo -e "${BLUE}Repeat config: ${REPEATS} runs, ${WARMUPS} warm-up(s)${NC}"
+if [ -n "$RUN_NAME" ]; then
+  echo -e "${GREEN}Run name: ${BOLD}${RUN_NAME}${NC}"
+fi
+
 # build a single bench file that:
 #  - prints a section header with @DATASET and query name
 #  - runs EXPLAIN <query>
@@ -61,16 +71,44 @@ generate_bench_file() {
     echo "USE repro;"
   } >> "$out"
 
-  # iterate deterministically
+  # compute median offsets once for codegen
+  local n="$REPEATS"
+  local median_stmt=""
+  if [ $((n % 2)) -eq 0 ]; then
+    # even: average the two middle values
+    local o1=$((n/2 - 1))
+    local o2=$((n/2))
+    median_stmt="SELECT AVG(d_ms) FROM (
+                   SELECT d_ms FROM tmp_durations ORDER BY d_ms LIMIT ${o1},1
+                   UNION ALL
+                   SELECT d_ms FROM tmp_durations ORDER BY d_ms LIMIT ${o2},1
+                 ) m"
+  else
+    # odd: take the middle value
+    local o=$(((n - 1)/2))
+    median_stmt="SELECT d_ms FROM tmp_durations ORDER BY d_ms LIMIT ${o},1"
+  fi
+
   for f in $(ls -1 "$QUERIES_DIR"/*.sql 2>/dev/null || true); do
     [ -e "$f" ] || continue
-    # extract pretty name from leading comment or fall back to filename
-    name=$(grep -m1 -E '^--\s*name:' "$f" | sed -E 's/^--\s*name:\s*//')
-    [ -n "$name" ] || name=$(basename "$f" .sql)
 
-    # ensure the file ends with ';' (so we can safely paste twice)
+    # Extract name from comment or use basename
+    name=$(grep -m1 -E '^--\s*name:' "$f" | sed -E 's/^--\s*name:\s*//')
+
+    if [ -z "$name" ]; then
+      # No name comment found - warn the user and generate a name
+      basename_no_ext=$(basename "$f" .sql)
+      name="${basename_no_ext}"
+
+      echo -e "${YELLOW}⚠ Warning: No '-- name: ...' comment found in $f${NC}"
+      echo -e "${YELLOW}  Using filename as query name: '${name}'${NC}"
+      echo -e "${YELLOW}  To fix this, add a comment like: ${BOLD}-- name: Your Query Name${NC}"
+      echo -e "${YELLOW}  at the top of $f${NC}"
+      echo
+    fi
+
+    # ensure trailing semicolon
     if ! tail -n 1 "$f" | grep -qE ';\s*$'; then
-      echo "WARNING: $f has no trailing ';' — adding one for you."
       printf '%s\n' "$(cat "$f")" > "$f.tmp"
       echo ';' >> "$f.tmp"
       mv "$f.tmp" "$f"
@@ -78,17 +116,52 @@ generate_bench_file() {
 
     {
       echo
-      echo "SELECT CONCAT('--- ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': $name EXPLAIN ---') AS _;"
-
+      echo "SELECT CONCAT('--- ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': ${name} EXPLAIN ---') AS _;"
       echo "EXPLAIN"
       cat "$f"
+
       echo
-      echo "SET @start = NOW(6);"
-      cat "$f"
-      echo "SET @end = NOW(6);"
+      echo "-- measured runs for median"
+      echo "DROP TEMPORARY TABLE IF EXISTS tmp_durations;"
+      echo "CREATE TEMPORARY TABLE tmp_durations (d_ms DECIMAL(10,3) NOT NULL);"
+      echo "TRUNCATE tmp_durations;"
+
+      # warm-ups (ignored)
+      if [ "$WARMUPS" -gt 0 ]; then
+        for j in $(seq 1 "$WARMUPS"); do
+          echo "/* warm-up ${j} (ignored) */"
+          echo "SET @start = NOW(6);"
+          cat "$f"
+          echo "SET @end = NOW(6);"
+        done
+      fi
+
+      # measured runs
+      for j in $(seq 1 "$REPEATS"); do
+        echo "/* run ${j} */"
+        echo "SET @start = NOW(6);"
+        cat "$f"
+        echo "SET @end = NOW(6);"
+        echo "INSERT INTO tmp_durations SELECT TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000;"
+      done
+
+      # stats
+      echo "SET @median := (${median_stmt});"
+      echo "SET @min := (SELECT MIN(d_ms) FROM tmp_durations);"
+      echo "SET @max := (SELECT MAX(d_ms) FROM tmp_durations);"
+      echo "SET @avg := (SELECT AVG(d_ms) FROM tmp_durations);"
+
+      # preview (appears in .out files)
+      echo "SELECT CONCAT('Runs (ms): ', GROUP_CONCAT(d_ms ORDER BY d_ms SEPARATOR ', ')) AS _ FROM tmp_durations;"
+      echo "SELECT CONCAT('Stats — median: ', @median, '  avg: ', ROUND(@avg,3), '  min: ', @min, '  max: ', @max) AS _;"
+
+      # summary row: store the median only
       echo "INSERT INTO query_times (query_name, start_time, end_time, duration_ms)"
-      echo "VALUES (CONCAT(version(), ' ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': $name'), @start, @end,"
-      echo "        TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);"
+      if [ -n "$RUN_NAME" ]; then
+        echo "VALUES (CONCAT(version(), ' [${RUN_NAME}] ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': ${name} (median of ${REPEATS})'), NOW(6), NOW(6), @median);"
+      else
+        echo "VALUES (CONCAT(version(), ' ', @DATASET, IFNULL(CONCAT(' ', @PHASE), ''), ': ${name} (median of ${REPEATS})'), NOW(6), NOW(6), @median);"
+      fi
     } >> "$out"
   done
 }
@@ -102,25 +175,40 @@ run_sql() {
   local description=$3
   local sql_file=$4
   local output_file=$5
-  
+
   echo
   echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${NC}"
   echo -e "${BOLD}${GREEN}$description${NC}"
   echo -e "${BLUE}═══════════════════════════════════════════════════════════════${NC}"
-  
+
   # Show version
   $DC exec -T "$container" $client --version
-  
+
   # Run SQL and capture output
   if $DC exec -T "$container" sh -lc "$client -uroot -proot -D repro --table < /dev/stdin" < "$sql_file" > "$output_file" 2>&1; then
     echo -e "${GREEN}✓ Completed successfully${NC}"
-    
-    # Show summary of output
-    echo -e "${YELLOW}Output preview:${NC}"
-    tail -n 12 "$output_file" | sed 's/^/  /'
 
-    if [ $(wc -l < "$output_file") -gt 20 ]; then
-      echo -e "  ${YELLOW}... ($(wc -l < "$output_file") total lines, see $output_file for full output)${NC}"
+    # Count number of queries (looking for "Stats — median:" lines which appear once per query)
+    num_queries=$(grep -c "Stats — median:" "$output_file" || echo 0)
+
+    # Calculate lines to show:
+    # - Show last 2-3 lines per query (Stats line + Runs line + separator)
+    # - But cap at 30 lines for very large sets
+    # - Minimum of 12 lines for small sets
+    lines_to_show=$((num_queries * 3))
+    if [ $lines_to_show -lt 12 ]; then
+      lines_to_show=12
+    elif [ $lines_to_show -gt 30 ]; then
+      lines_to_show=30
+    fi
+
+    # Show summary of output
+    echo -e "${YELLOW}Output preview (${num_queries} queries):${NC}"
+    tail -n $lines_to_show "$output_file" | sed 's/^/  /'
+
+    total_lines=$(wc -l < "$output_file")
+    if [ $total_lines -gt $lines_to_show ]; then
+      echo -e "  ${YELLOW}... (${total_lines} total lines, see $output_file for full output)${NC}"
     fi
   else
     echo -e "${RED}✗ Failed with error${NC}"
@@ -130,22 +218,35 @@ run_sql() {
 }
 
 # Run tests
-run_sql mysql80 mysql "MySQL 8.0 Test" repro.sql outputs/mysql80.out
-run_sql mariadb114 mariadb "MariaDB 11.4 Test" repro.sql outputs/mariadb114.out
+if [ -n "$RUN_NAME" ]; then
+  mysql_out="outputs/mysql80_${RUN_NAME}.out"
+  mariadb_out="outputs/mariadb114_${RUN_NAME}.out"
+  desc_suffix=" (${RUN_NAME})"
+else
+  mysql_out="outputs/mysql80.out"
+  mariadb_out="outputs/mariadb114.out"
+  desc_suffix=""
+fi
+
+run_sql mysql80 mysql "MySQL 8.0 Test${desc_suffix}" repro.sql "$mysql_out"
+run_sql mariadb114 mariadb "MariaDB 11.4 Test${desc_suffix}" repro.sql "$mariadb_out"
 
 echo
 echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${NC}"
 echo -e "${BOLD}${GREEN}Comparison Summary${NC}"
+if [ -n "$RUN_NAME" ]; then
+  echo -e "${BOLD}${YELLOW}Run: ${RUN_NAME}${NC}"
+fi
 echo -e "${BLUE}═══════════════════════════════════════════════════════════════${NC}"
 
 echo
 echo -e "${BOLD}${GREEN}All outputs saved under ./outputs/${NC}"
-echo -e "  • ${BLUE}outputs/mysql80.out${NC} - Full MySQL 8.0 output"
-echo -e "  • ${BLUE}outputs/mariadb114.out${NC} - Full MariaDB 11.4 output"
+echo -e "  • ${BLUE}${mysql_out}${NC} - Full MySQL 8.0 output"
+echo -e "  • ${BLUE}${mariadb_out}${NC} - Full MariaDB 11.4 output"
 echo
 echo -e "${YELLOW}To see full outputs:${NC}"
-echo "  cat outputs/mysql80.out"
-echo "  cat outputs/mariadb114.out"
+echo "  cat ${mysql_out}"
+echo "  cat ${mariadb_out}"
 echo
 echo -e "${YELLOW}To compare side by side:${NC}"
-echo "  diff -y outputs/mysql80.out outputs/mariadb114.out | less"
+echo "  diff -y ${mysql_out} ${mariadb_out} | less"
