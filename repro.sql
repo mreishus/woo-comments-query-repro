@@ -86,7 +86,7 @@ ORDER BY 1
 LIMIT 100000;
 
 -- ============================================================================
--- SCENARIO S1: Match client distribution - 98.8% order_notes, 1.2% reviews
+-- SCENARIO DataSet1: Match client distribution - 98.8% order_notes, 1.2% reviews
 -- ============================================================================
 
 -- Create shop_order_placehold posts (IDs 5000-115000, sparse)
@@ -211,8 +211,8 @@ FROM (
 ) reviews;
 
 
--- Explain: S1: Original Query
-SELECT '--- S1: Original query EXPLAIN ---' AS _;
+-- Explain: DataSet1: Original Query
+SELECT '--- DataSet1: Original query EXPLAIN ---' AS _;
 EXPLAIN SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
 WHERE ( ( comment_approved = '0' OR comment_approved = '1' ) ) AND comment_type != 'order_note' 
@@ -220,7 +220,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: S1: Original Query
+-- Timing: DataSet1: Original Query
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -230,16 +230,15 @@ AND wp_posts_to_exclude_reviews.post_type NOT IN ('product')
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
-VALUES ('S1: Original query', @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+VALUES ( CONCAT( version(), ' DataSet1: Recent Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 -- Add the proposed index
-SELECT '--- S1: Adding composite index ---' AS _;
-CREATE INDEX woo_idx_comment_date_type
-  ON wp_comments (comment_date_gmt, comment_type, comment_approved, comment_post_ID);
+SELECT '--- DataSet1: Adding composite index ---' AS _;
+SOURCE index_creation.sql;
 ANALYZE TABLE wp_comments;
 
--- Explaining: S1: New Index
-SELECT '--- S1: With index EXPLAIN ---' AS _;
+-- Explaining: DataSet1: New Index
+SELECT '--- DataSet1: With index EXPLAIN ---' AS _;
 EXPLAIN SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
 WHERE ( ( comment_approved = '0' OR comment_approved = '1' ) ) AND comment_type != 'order_note' 
@@ -247,7 +246,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: S1: New Index
+-- Timing: DataSet1: New Index
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -257,13 +256,13 @@ AND wp_posts_to_exclude_reviews.post_type NOT IN ('product')
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
-VALUES ('S1: New Index', @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+VALUES ( CONCAT( version(), ' DataSet1: Recent Comments with New Index'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 -- Clean up index before next scenario
-ALTER TABLE wp_comments DROP INDEX woo_idx_comment_date_type;
+SOURCE index_drop.sql;
 
 -- ============================================================================
--- SCENARIO S2: "eligible-heavy recency" (many eligible rows near the head)
+-- SCENARIO DataSet2: "eligible-heavy recency" (many eligible rows near the head)
 -- ============================================================================
 TRUNCATE TABLE wp_comments;
 
@@ -703,8 +702,8 @@ GROUP BY day, comment_type;
 
 /* ******************** */
 
--- Explain: S2: Original Query
-SELECT '--- S2: Original query EXPLAIN ---' AS _;
+-- Explain: DataSet2: Original Query
+SELECT '--- DataSet2: Original query EXPLAIN ---' AS _;
 EXPLAIN SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
 WHERE ( ( comment_approved = '0' OR comment_approved = '1' ) ) AND comment_type != 'order_note' 
@@ -712,7 +711,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: S2: Original Query
+-- Timing: DataSet2: Original Query
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -722,16 +721,15 @@ AND wp_posts_to_exclude_reviews.post_type NOT IN ('product')
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
-VALUES ('S2: Original query', @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+VALUES ( CONCAT( version(), ' DataSet2: Recent Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 -- Add the proposed index
-SELECT '--- S2: Adding composite index ---' AS _;
-CREATE INDEX woo_idx_comment_date_type
-  ON wp_comments (comment_date_gmt, comment_type, comment_approved, comment_post_ID);
+SELECT '--- DataSet2: Adding composite index ---' AS _;
+SOURCE index_creation.sql;
 ANALYZE TABLE wp_comments;
 
--- Explaining: S2: New Index
-SELECT '--- S2: With index EXPLAIN ---' AS _;
+-- Explaining: DataSet2: New Index
+SELECT '--- DataSet2: With index EXPLAIN ---' AS _;
 EXPLAIN SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
 WHERE ( ( comment_approved = '0' OR comment_approved = '1' ) ) AND comment_type != 'order_note' 
@@ -739,7 +737,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: S2: New Index
+-- Timing: DataSet2: New Index
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -749,7 +747,7 @@ AND wp_posts_to_exclude_reviews.post_type NOT IN ('product')
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
-VALUES ('S2: New Index', @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+VALUES ( CONCAT( version(), ' DataSet2: Recent Comments with New Index'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 /*
 */
