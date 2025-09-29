@@ -91,7 +91,7 @@ LIMIT 100000;
 
 -- Create shop_order_placehold posts (IDs 5000-115000, sparse)
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-SELECT 
+SELECT
   5000 + (n * 1.05) AS ID,  -- Sparse IDs like client data
   'shop_order_placehold',
   CONCAT('Order #', 5000 + n),
@@ -101,9 +101,9 @@ SELECT
 FROM nums_100k WHERE n BETWEEN 1 AND 105000
 ON DUPLICATE KEY UPDATE post_type=VALUES(post_type);
 
--- Create product posts (IDs 100-185000, very sparse) 
+-- Create product posts (IDs 100-185000, very sparse)
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-SELECT 
+SELECT
   100 + (n * 400) AS ID,  -- Very sparse for products
   'product',
   CONCAT('Product ', n),
@@ -115,9 +115,9 @@ ON DUPLICATE KEY UPDATE post_type=VALUES(post_type);
 
 -- Add some other post types for realism
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-SELECT 
+SELECT
   1 + (n * 50) AS ID,
-  CASE 
+  CASE
     WHEN n % 10 = 0 THEN 'page'
     WHEN n % 10 = 1 THEN 'post'
     WHEN n % 10 = 2 THEN 'attachment'
@@ -135,8 +135,8 @@ TRUNCATE TABLE wp_comments;
 
 -- Generate 502k order_notes (avg 4.8 per order)
 -- Using a more realistic distribution where some orders have many notes, some have few
-INSERT INTO wp_comments (comment_post_ID, comment_author, comment_author_email, 
-                         comment_date, comment_date_gmt, comment_content, 
+INSERT INTO wp_comments (comment_post_ID, comment_author, comment_author_email,
+                         comment_date, comment_date_gmt, comment_content,
                          comment_approved, comment_type, user_id)
 SELECT
   post_id,
@@ -144,27 +144,27 @@ SELECT
   'woocommerce@site.test',
   comment_date,
   comment_date,
-  CONCAT('Order status changed from ', 
+  CONCAT('Order status changed from ',
          ELT(1 + FLOOR(RAND()*5), 'pending', 'processing', 'completed', 'on-hold', 'refunded')),
   '1',
   'order_note',
   0
 FROM (
-  SELECT 
+  SELECT
     p.ID as post_id,
     -- More recent orders get more notes
     p.post_date + INTERVAL (seq * FLOOR(RAND()*72)) HOUR as comment_date,
     seq
   FROM wp_posts p
   CROSS JOIN (
-    SELECT 1 as seq UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 
+    SELECT 1 as seq UNION SELECT 2 UNION SELECT 3 UNION SELECT 4
     UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8
   ) seqs
   WHERE p.post_type = 'shop_order_placehold'
     -- Variable number of notes per order (1-8, weighted towards 3-5)
-    AND seq <= CASE 
+    AND seq <= CASE
       WHEN RAND() < 0.1 THEN 1
-      WHEN RAND() < 0.2 THEN 2  
+      WHEN RAND() < 0.2 THEN 2
       WHEN RAND() < 0.5 THEN 4
       WHEN RAND() < 0.7 THEN 5
       WHEN RAND() < 0.85 THEN 6
@@ -179,7 +179,7 @@ FROM (
 INSERT INTO wp_comments (comment_post_ID, comment_author, comment_author_email,
                          comment_date, comment_date_gmt, comment_content,
                          comment_approved, comment_type, user_id)
-SELECT 
+SELECT
   post_id,
   CONCAT('Customer', n),
   CONCAT('customer', n, '@example.test'),
@@ -190,7 +190,7 @@ SELECT
   'review',
   IF(RAND() < 0.3, 1 + FLOOR(RAND()*1000), 0)  -- 30% from registered users
 FROM (
-  SELECT 
+  SELECT
     p.ID as post_id,
     NOW() - INTERVAL FLOOR(RAND()*365) DAY as comment_date,
     ROW_NUMBER() OVER (ORDER BY RAND()) as n
@@ -209,6 +209,89 @@ FROM (
   ORDER BY RAND()
   LIMIT 6164
 ) reviews;
+
+-- === 1) Target ~1.2% of comments as non-excluded types (e.g., 'review') ===
+SET @target_pct := 0.012;  -- tune to 0.010–0.015 as needed
+
+-- How many we have and need:
+SET @total := (SELECT COUNT(*) FROM wp_comments);
+SET @have  := (SELECT COUNT(*)
+               FROM wp_comments
+               WHERE comment_type NOT IN ('order_note','webhook_delivery','action_log'));
+SET @target := ROUND(@total * @target_pct);
+SET @to_add := GREATEST(0, @target - @have);
+
+-- Create a stable product list with row numbers for round-robin assignment
+DROP TEMPORARY TABLE IF EXISTS _prod_ids;
+CREATE TEMPORARY TABLE _prod_ids AS
+SELECT ID, ROW_NUMBER() OVER (ORDER BY ID) AS rn
+FROM wp_posts
+WHERE post_type = 'product';
+
+SET @prod_cnt := (SELECT COUNT(*) FROM _prod_ids);
+
+-- Add @to_add 'review' rows attached to products only
+INSERT INTO wp_comments (
+  comment_post_ID, comment_author, comment_author_email,
+  comment_date, comment_date_gmt, comment_content,
+  comment_approved, comment_type, user_id
+)
+SELECT
+  p.ID,
+  CONCAT('Customer', gen.n),
+  CONCAT('customer', gen.n, '@example.test'),
+  FROM_UNIXTIME(UNIX_TIMESTAMP('2024-01-01') + FLOOR(RAND(gen.n)*3600*24*600)),
+  FROM_UNIXTIME(UNIX_TIMESTAMP('2024-01-01') + FLOOR(RAND(gen.n)*3600*24*600)),
+  CONCAT('Synthetic review ', gen.n),
+  '1',
+  'review',
+  0
+FROM (SELECT n FROM nums_100k WHERE n <= @to_add) AS gen
+JOIN _prod_ids AS p
+  ON ((gen.n - 1) % @prod_cnt) = (p.rn - 1)
+WHERE gen.n <= @to_add;
+
+-- Recompute totals (in case to_add was truncated for any reason)
+SET @total := (SELECT COUNT(*) FROM wp_comments);
+
+-- === 2) Make comment_date_gmt near-unique (≈1.20 rows/timestamp) ===
+-- Choose a base epoch and craft duplicates at a controlled cadence.
+SET @t0 := UNIX_TIMESTAMP('2023-01-01 00:00:00');
+UPDATE wp_comments
+SET comment_date_gmt = FROM_UNIXTIME(
+        @t0 + comment_ID
+      + CASE
+          WHEN MOD(comment_ID, 5) = 0 THEN -1  -- dup about 20%
+          WHEN MOD(comment_ID,30) = 0 THEN  1  -- cancel ~3.3% dupes
+          ELSE 0
+        END
+    ),
+    comment_date = comment_date_gmt;
+
+-- === 3) Refresh stats so the optimizer sees the new distribution ===
+ANALYZE TABLE wp_comments, wp_posts;
+
+-- Final rows should be 0:
+/*
+SELECT COUNT(*) AS final_rows
+FROM wp_comments c
+JOIN wp_posts p ON p.ID = c.comment_post_ID
+WHERE c.comment_approved IN ('0','1')
+  AND c.comment_type NOT IN ('order_note','webhook_delivery','action_log')
+  AND p.post_type <> 'product';
+
+-- Share of non-excluded types ~ 1–2%:
+SELECT
+  COUNT(*) AS total,
+  SUM(comment_type NOT IN ('order_note','webhook_delivery','action_log')) AS non_excluded_types
+FROM wp_comments;
+
+-- Timestamp duplication near 1.20:
+SELECT COUNT(*) total_rows,
+       COUNT(DISTINCT comment_date_gmt) distinct_ts,
+       ROUND(COUNT(*)/COUNT(DISTINCT comment_date_gmt), 2) avg_rows_per_ts
+FROM wp_comments;
+*/
 
 -- === BEGIN: DataSet1 Benchmarks (from ./queries via _generated/bench.sql) ===
 SET @DATASET := 'DataSet1';
@@ -242,7 +325,7 @@ TRUNCATE TABLE wp_posts;
 -- Create the 23 main "post" type posts that will get most comments
 -- Using high IDs like in client data (around 516k range)
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-VALUES 
+VALUES
   (1, 'post', 'Legacy Post 1', 'publish', '2024-01-01', '2024-01-01'),
   (516462, 'post', 'Migrated Post 1', 'publish', '2025-09-20', '2025-09-20'),
   (516463, 'post', 'Migrated Post 2', 'publish', '2025-09-20', '2025-09-20'),
@@ -269,7 +352,7 @@ VALUES
 
 -- Create shop_order_placehold posts (34k orders in range 482455-516796)
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-SELECT 
+SELECT
   482455 + FLOOR((516796 - 482455) * (n-1) / 34285.0) AS ID,
   'shop_order_placehold',
   CONCAT('Order #', 482455 + n),
@@ -281,7 +364,7 @@ ON DUPLICATE KEY UPDATE post_type=VALUES(post_type);
 
 -- Create product posts (sparse, mostly for completeness)
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-SELECT 
+SELECT
   72 + FLOOR((n-1) * 3.54) AS ID,  -- Sparse distribution
   'product',
   CONCAT('Product ', n),
@@ -293,7 +376,7 @@ ON DUPLICATE KEY UPDATE post_type=VALUES(post_type);
 
 -- Add a few pages for realism
 INSERT INTO wp_posts (ID, post_type, post_title, post_status, post_date, post_date_gmt)
-VALUES 
+VALUES
   (2, 'page', 'About', 'publish', '2024-01-01', '2024-01-01'),
   (3, 'page', 'Contact', 'publish', '2024-01-01', '2024-01-01');
 
@@ -302,8 +385,8 @@ TRUNCATE TABLE wp_comments;
 
 -- Step 1: Generate the bulk import on Sept 25 (261k comments) and Sept 24 (64k)
 -- These are "comment" type, evenly distributed across the 23 posts
-INSERT INTO wp_comments (comment_post_ID, comment_author, comment_author_email, 
-                         comment_date, comment_date_gmt, comment_content, 
+INSERT INTO wp_comments (comment_post_ID, comment_author, comment_author_email,
+                         comment_date, comment_date_gmt, comment_content,
                          comment_approved, comment_type, user_id)
 SELECT
   post_id,
@@ -318,7 +401,7 @@ SELECT
 FROM (
   -- Sept 25: 261,791 comments
   SELECT * FROM (
-  SELECT 
+  SELECT
     CASE (n % 23)
       WHEN 0 THEN 1
       WHEN 1 THEN 516462
@@ -351,11 +434,11 @@ FROM (
   WHERE n BETWEEN 1 AND 87264
   LIMIT 261791
   ) s1
-  
+
   UNION ALL
-  
+
   -- Sept 24: 64,403 comments
-  SELECT 
+  SELECT
     CASE (n % 23)
       WHEN 0 THEN 1
       WHEN 1 THEN 516462
@@ -421,7 +504,7 @@ SELECT
   CONCAT('user', n, '@example.test'),
   CASE (n % 14)
     WHEN 0 THEN '2025-12-15'
-    WHEN 1 THEN '2025-12-04' 
+    WHEN 1 THEN '2025-12-04'
     WHEN 2 THEN '2025-11-23'
     WHEN 3 THEN '2025-11-08'
     WHEN 4 THEN '2025-10-23'
@@ -466,7 +549,7 @@ SELECT
   'order_note',
   0
 FROM (
-  SELECT 
+  SELECT
     CASE (n % 23)
       WHEN 0 THEN 1
       WHEN 1 THEN 516462
@@ -494,7 +577,7 @@ FROM (
     END as post_id,
     NOW() - INTERVAL FLOOR(RAND()*365) DAY as comment_date,
     n
-  FROM nums_100k 
+  FROM nums_100k
   CROSS JOIN (SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5) m
   WHERE n BETWEEN 1 AND 96915
   LIMIT 484573
@@ -534,7 +617,7 @@ SELECT
   'webhook_delivery',
   0
 FROM (
-  SELECT 
+  SELECT
     CASE (n % 23)
       WHEN 0 THEN 1
       WHEN 1 THEN 516462
@@ -580,7 +663,7 @@ SELECT
   'action_log',
   0
 FROM (
-  SELECT 
+  SELECT
     CASE (n % 23)
       WHEN 0 THEN 1
       WHEN 1 THEN 516462
@@ -627,7 +710,7 @@ SELECT
   0
 FROM (
   SELECT ID, ROW_NUMBER() OVER (ORDER BY RAND()) as n
-  FROM wp_posts 
+  FROM wp_posts
   WHERE post_type = 'product'
   LIMIT 60
 ) p
@@ -638,12 +721,12 @@ ANALYZE TABLE wp_posts, wp_comments;
 
 SELECT '\n=== Comment type distribution ===' AS _;
 SELECT comment_type, comment_approved, COUNT(*) as count
-FROM wp_comments 
+FROM wp_comments
 GROUP BY comment_type, comment_approved
 ORDER BY count DESC;
 
 SELECT '\n=== Comments by post type ===' AS _;
-SELECT 
+SELECT
   p.post_type,
   c.comment_type,
   COUNT(*) as count
@@ -653,7 +736,7 @@ GROUP BY p.post_type, c.comment_type
 ORDER BY count DESC;
 
 SELECT '\n=== Top commented posts ===' AS _;
-SELECT 
+SELECT
   comment_post_ID,
   COUNT(*) as comment_count
 FROM wp_comments
@@ -662,7 +745,7 @@ ORDER BY comment_count DESC
 LIMIT 10;
 
 SELECT '\n=== Sept 24-25 spike check ===' AS _;
-SELECT 
+SELECT
   DATE(comment_date) as day,
   comment_type,
   COUNT(*) as count
