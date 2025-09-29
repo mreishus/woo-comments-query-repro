@@ -2,6 +2,9 @@ USE repro;
 -- Be resilient to sql_mode differences
 SET SESSION sql_mode = '';  -- Clear all strict modes for WordPress compatibility
 
+SET @SEED := IFNULL(@SEED, 424242);
+SELECT RAND(@SEED);
+
 -- WordPress-style tables
 DROP TABLE IF EXISTS wp_comments;
 DROP TABLE IF EXISTS wp_posts;
