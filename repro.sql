@@ -211,8 +211,8 @@ FROM (
 ) reviews;
 
 
--- Explain: DataSet1: Original Query
-SELECT '--- DataSet1: Original query EXPLAIN ---' AS _;
+-- Explain: DataSet1: Recent Comments Query
+SELECT '--- DataSet1: Recent Comments EXPLAIN ---' AS _;
 EXPLAIN SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
 WHERE ( ( comment_approved = '0' OR comment_approved = '1' ) ) AND comment_type != 'order_note' 
@@ -220,7 +220,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: DataSet1: Original Query
+-- Timing: DataSet1: Recent Comments Query
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -231,6 +231,21 @@ ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
 VALUES ( CONCAT( version(), ' DataSet1: Recent Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+
+-- Timing: DataSet1: Count Comments
+SET @start = NOW(6);
+SELECT COUNT(*)
+FROM wp_comments
+LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews
+ON comment_post_ID = wp_posts_to_exclude_reviews.ID
+WHERE ( comment_approved = 'trash' )
+AND comment_type != 'order_note'
+AND comment_type != 'webhook_delivery'
+AND comment_type != 'action_log'
+AND wp_posts_to_exclude_reviews.post_type NOT IN ('product');
+SET @end = NOW(6);
+INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
+VALUES ( CONCAT( version(), ' DataSet1: Count Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 -- Add the proposed index
 SELECT '--- DataSet1: Adding composite index ---' AS _;
@@ -246,7 +261,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: DataSet1: New Index
+-- Timing: DataSet1: Recent Comments With New Index
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -256,7 +271,22 @@ AND wp_posts_to_exclude_reviews.post_type NOT IN ('product')
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
-VALUES ( CONCAT( version(), ' DataSet1: Recent Comments with New Index'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+VALUES ( CONCAT( version(), ' DataSet1: New Index: Recent Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+
+-- Timing: DataSet1: Count Comments With Index
+SET @start = NOW(6);
+SELECT COUNT(*)
+FROM wp_comments
+LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews
+ON comment_post_ID = wp_posts_to_exclude_reviews.ID
+WHERE ( comment_approved = 'trash' )
+AND comment_type != 'order_note'
+AND comment_type != 'webhook_delivery'
+AND comment_type != 'action_log'
+AND wp_posts_to_exclude_reviews.post_type NOT IN ('product');
+SET @end = NOW(6);
+INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
+VALUES ( CONCAT( version(), ' DataSet1: New Index: Count Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 -- Clean up index before next scenario
 SOURCE index_drop.sql;
@@ -702,8 +732,8 @@ GROUP BY day, comment_type;
 
 /* ******************** */
 
--- Explain: DataSet2: Original Query
-SELECT '--- DataSet2: Original query EXPLAIN ---' AS _;
+-- Explain: DataSet2: Recent Comments Query
+SELECT '--- DataSet2: Recent Comments Query EXPLAIN ---' AS _;
 EXPLAIN SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
 WHERE ( ( comment_approved = '0' OR comment_approved = '1' ) ) AND comment_type != 'order_note' 
@@ -711,7 +741,7 @@ AND comment_type != 'webhook_delivery' AND comment_type != 'action_log'
 AND wp_posts_to_exclude_reviews.post_type NOT IN ('product') 
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 
--- Timing: DataSet2: Original Query
+-- Timing: DataSet2: Recent Comments Query
 SET @start = NOW(6);
 SELECT wp_comments.comment_ID FROM wp_comments LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews 
 ON comment_post_ID = wp_posts_to_exclude_reviews.ID 
@@ -722,6 +752,21 @@ ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
 VALUES ( CONCAT( version(), ' DataSet2: Recent Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+
+-- Timing: DataSet2: Count Comments
+SET @start = NOW(6);
+SELECT COUNT(*)
+FROM wp_comments
+LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews
+ON comment_post_ID = wp_posts_to_exclude_reviews.ID
+WHERE ( comment_approved = 'trash' )
+AND comment_type != 'order_note'
+AND comment_type != 'webhook_delivery'
+AND comment_type != 'action_log'
+AND wp_posts_to_exclude_reviews.post_type NOT IN ('product');
+SET @end = NOW(6);
+INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
+VALUES ( CONCAT( version(), ' DataSet2: Count Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 -- Add the proposed index
 SELECT '--- DataSet2: Adding composite index ---' AS _;
@@ -747,7 +792,21 @@ AND wp_posts_to_exclude_reviews.post_type NOT IN ('product')
 ORDER BY wp_comments.comment_date_gmt DESC LIMIT 0,25;
 SET @end = NOW(6);
 INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
-VALUES ( CONCAT( version(), ' DataSet2: Recent Comments with New Index'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+VALUES ( CONCAT( version(), ' DataSet2: New Index: Recent Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
+
+SET @start = NOW(6);
+SELECT COUNT(*)
+FROM wp_comments
+LEFT JOIN wp_posts AS wp_posts_to_exclude_reviews
+ON comment_post_ID = wp_posts_to_exclude_reviews.ID
+WHERE ( comment_approved = 'trash' )
+AND comment_type != 'order_note'
+AND comment_type != 'webhook_delivery'
+AND comment_type != 'action_log'
+AND wp_posts_to_exclude_reviews.post_type NOT IN ('product');
+SET @end = NOW(6);
+INSERT INTO query_times (query_name, start_time, end_time, duration_ms) 
+VALUES ( CONCAT( version(), ' DataSet2: New Indext: Count Comments'), @start, @end, TIMESTAMPDIFF(MICROSECOND, @start, @end)/1000);
 
 /*
 */
