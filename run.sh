@@ -70,6 +70,7 @@ QUERIES_DIR="queries"
 GENERATED_DIR="_generated"
 
 mkdir -p "$QUERIES_DIR" "$GENERATED_DIR"
+touch "$GENERATED_DIR/bench.sql"  # ensure exists
 
 REPEATS="${REPEATS:-3}"   # set via env: REPEATS=3 ./run.sh
 WARMUPS="${WARMUPS:-1}"   # set via env: WARMUPS=0 ./run.sh
