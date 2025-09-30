@@ -50,6 +50,30 @@ fi
 
 echo -e "${BLUE}Using: $DC${NC}"
 
+echo
+echo -e "${BOLD}${BLUE}===============================================================${NC}"
+echo -e "${BOLD}${GREEN}Dataset Information${NC}"
+echo -e "${BLUE}===============================================================${NC}"
+echo -e "  * ${BLUE}Tables:${NC} wp_posts, wp_comments"
+echo
+
+echo -e "${BOLD}${YELLOW}Dataset 1:${NC} Order-Note Heavy (like a particular client)"
+echo -e "  * ${BLUE}Purpose:${NC} Mirror a particular large Woo store"
+echo -e "  * ${BLUE}Scale:${NC} ~509k comments (~503k order notes, ~6.2k reviews); ~460 products"
+echo
+
+echo -e "${BOLD}${YELLOW}Dataset 2:${NC} Recency Spike & Large Amount of Regular Blog Comments"
+echo -e "  * ${BLUE}Purpose:${NC} Stress head-of-log queries with a 2-day burst"
+echo -e "  * ${BLUE}Scale:${NC} ~904k comments (~547k order notes, ~328k blog comments, ~30k webhook/action logs)"
+echo
+
+echo -e "${BOLD}${YELLOW}Dataset 3:${NC} WooCommerce Store (smaller size)"
+echo -e "  • ${BLUE}Purpose:${NC} Realistic store workload"
+echo -e "  • ${BLUE}Scale:${NC} ~21 months; ~840 products; ~24k orders; ~78-80k order notes; ~1200 reviews; ~300 blog comments"
+echo
+echo -e "${YELLOW}Running benchmarks on DS1-DS3...${NC}"
+echo -e "${BLUE}===============================================================${NC}"
+
 # Start databases
 $DC up -d
 
@@ -210,9 +234,9 @@ run_sql() {
   local output_file=$5
 
   echo
-  echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BOLD}${BLUE}===============================================================${NC}"
   echo -e "${BOLD}${GREEN}$description${NC}"
-  echo -e "${BLUE}═══════════════════════════════════════════════════════════════${NC}"
+  echo -e "${BLUE}===============================================================${NC}"
 
   # Show version
   $DC exec -T "$container" $client --version
@@ -265,12 +289,12 @@ run_sql mysql80 mysql "MySQL 8.0 Test${desc_suffix}" repro.sql "$mysql_out"
 run_sql mariadb114 mariadb "MariaDB 11.4 Test${desc_suffix}" repro.sql "$mariadb_out"
 
 echo
-echo -e "${BOLD}${BLUE}═══════════════════════════════════════════════════════════════${NC}"
+echo -e "${BOLD}${BLUE}===============================================================${NC}"
 echo -e "${BOLD}${GREEN}Comparison Summary${NC}"
 if [ -n "$RUN_NAME" ]; then
   echo -e "${BOLD}${YELLOW}Run: ${RUN_NAME}${NC}"
 fi
-echo -e "${BLUE}═══════════════════════════════════════════════════════════════${NC}"
+echo -e "${BLUE}===============================================================${NC}"
 
 echo
 echo -e "${BOLD}${GREEN}All outputs saved under ./outputs/${NC}"
