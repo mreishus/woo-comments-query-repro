@@ -84,9 +84,9 @@ SET @start_date := '2024-01-01';
 SET @end_date   := '2025-09-29';
 SET @days := DATEDIFF(@end_date, @start_date) + 1;
 
-SET @product_cnt := 420;     -- ~400–500 products is common for many SMB stores
+SET @product_cnt := 840;
 SET @blog_posts  := 25;      -- small blog
-SET @order_cnt   := 12000;   -- ~12k orders over ~21 months (~19/day on average)
+SET @order_cnt   := 24000;   -- ~24k orders over ~21 months (~38/day on average)
 SET @reviews_pct := 0.05;    -- 5% of orders yield a review
 SET @blog_cmt_cnt := 300;    -- a few hundred blog comments total
 
