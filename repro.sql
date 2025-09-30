@@ -135,6 +135,32 @@ SOURCE /_generated/bench.sql;
 SOURCE /index_drop.sql;
 -- === END: DataSet2 Benchmarks ===
 
+-- === BEGIN: DataSet3 Benchmarks (from ./queries via _generated/bench.sql) ===
+TRUNCATE TABLE wp_comments;
+TRUNCATE TABLE wp_posts;
+SOURCE /datasets/dataset3.sql;
+
+-- Verify the distribution
+ANALYZE TABLE wp_posts, wp_comments;
+SET @DATASET := 'DataSet3';
+
+-- Run all queries before the index
+SET @PHASE := 'No index';
+SOURCE /_generated/bench.sql;
+
+-- Add the proposed index and analyze
+SELECT '--- DataSet3: Adding composite index ---' AS _;
+SOURCE /index_creation.sql;
+ANALYZE TABLE wp_comments;
+
+-- Run all queries after the index
+SELECT '--- DataSet3: With index ---' AS _;
+SET @PHASE := 'With new index';
+SOURCE /_generated/bench.sql;
+
+-- Clean up index before next scenario
+SOURCE /index_drop.sql;
+-- === END: DataSet3 Benchmarks ===
 
 /*
 */

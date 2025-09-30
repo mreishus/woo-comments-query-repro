@@ -23,6 +23,16 @@ else
     exit 1
 fi
 
+if [ -f datasets/dataset3.sql ]; then
+    echo "Using existing datasets/dataset3.sql"
+elif [ -f datasets/dataset3.sql.gz ]; then
+    echo "Unzipping datasets/dataset3.sql.gz..."
+    gunzip -k datasets/dataset3.sql.gz
+else
+    echo "Error: datasets/dataset3.sql not found (neither .sql nor .sql.gz exists)"
+    exit 1
+fi
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
